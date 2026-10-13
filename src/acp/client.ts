@@ -1275,7 +1275,7 @@ export class AcpClient {
     return supported;
   }
 
-  private sessionMeta(): Record<string, unknown> | undefined {
+  private sessionMeta(cwd: string): Record<string, unknown> | undefined {
     const { command, args } = resolveAgentCommandParts(
       this.options.agentCommand,
       this.options.agentArgv,
@@ -1283,6 +1283,7 @@ export class AcpClient {
     const meta = buildClaudeCodeOptionsMeta(
       this.options.sessionOptions,
       isClaudeAcpCommand(command, args),
+      { cwd },
     );
     return advertisesAntigravitySystemPromptAppend(this.initResult?.agentCapabilities?._meta)
       ? withAntigravitySystemPrompt(meta, this.options.sessionOptions?.systemPrompt)
@@ -1302,7 +1303,7 @@ export class AcpClient {
     const claudeAcp = isClaudeAcpCommand(command, args);
     const sessionCwd = await resolveAgentSessionCwd(cwd, this.options.agentCommand);
 
-    const meta = this.sessionMeta();
+    const meta = this.sessionMeta(sessionCwd);
     let result: NewSessionResponse;
     try {
       const createPromise = this.runConnectionRequest(
@@ -1359,7 +1360,7 @@ export class AcpClient {
     const connection = this.getConnection();
     const sessionCwd = await resolveAgentSessionCwd(cwd, this.options.agentCommand);
     assertControlAuthority(options.authority);
-    const meta = this.sessionMeta();
+    const meta = this.sessionMeta(sessionCwd);
     const previousSuppression = this.suppressSessionUpdates;
     this.suppressSessionUpdates = previousSuppression || Boolean(options.suppressReplayUpdates);
 
@@ -1406,7 +1407,7 @@ export class AcpClient {
     }
     const connection = this.getConnection();
     const sessionCwd = await resolveAgentSessionCwd(cwd, this.options.agentCommand);
-    const meta = this.sessionMeta();
+    const meta = this.sessionMeta(sessionCwd);
     const response = await this.runConnectionRequest(
       () =>
         connection.agent.request(methods.agent.session.resume, {
@@ -1838,12 +1839,13 @@ export class AcpClient {
   async forkSession(sessionId: string, cwd = this.options.cwd): Promise<ForkSessionResponse> {
     const connection = this.getConnection();
     const sessionCwd = await resolveAgentSessionCwd(cwd, this.options.agentCommand);
+    const meta = this.sessionMeta(sessionCwd);
     const response = await this.runConnectionRequest(() =>
       connection.agent.request(methods.agent.session.fork, {
         sessionId,
         cwd: sessionCwd,
         mcpServers: this.sessionMcpServers(),
-        _meta: this.sessionMeta(),
+        _meta: meta,
       }),
     );
     this.loadedSessionId = response.sessionId;
