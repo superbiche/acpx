@@ -1302,6 +1302,7 @@ export class AcpClient {
     const claudeAcp = isClaudeAcpCommand(command, args);
     const sessionCwd = await resolveAgentSessionCwd(cwd, this.options.agentCommand);
 
+    const meta = this.sessionMeta();
     let result: NewSessionResponse;
     try {
       const createPromise = this.runConnectionRequest(
@@ -1309,7 +1310,7 @@ export class AcpClient {
           connection.agent.request(methods.agent.session.new, {
             cwd: sessionCwd,
             mcpServers: this.sessionMcpServers(),
-            _meta: this.sessionMeta(),
+            _meta: meta,
           }),
         authority,
       );
@@ -1358,6 +1359,7 @@ export class AcpClient {
     const connection = this.getConnection();
     const sessionCwd = await resolveAgentSessionCwd(cwd, this.options.agentCommand);
     assertControlAuthority(options.authority);
+    const meta = this.sessionMeta();
     const previousSuppression = this.suppressSessionUpdates;
     this.suppressSessionUpdates = previousSuppression || Boolean(options.suppressReplayUpdates);
 
@@ -1370,7 +1372,7 @@ export class AcpClient {
             sessionId,
             cwd: sessionCwd,
             mcpServers: this.sessionMcpServers(),
-            _meta: this.sessionMeta(),
+            _meta: meta,
           }),
         options.authority,
       );
@@ -1404,6 +1406,7 @@ export class AcpClient {
     }
     const connection = this.getConnection();
     const sessionCwd = await resolveAgentSessionCwd(cwd, this.options.agentCommand);
+    const meta = this.sessionMeta();
     const response = await this.runConnectionRequest(
       () =>
         connection.agent.request(methods.agent.session.resume, {
@@ -1412,10 +1415,10 @@ export class AcpClient {
           mcpServers: this.sessionMcpServers(),
           _meta: openClaw
             ? {
-                ...this.sessionMeta(),
+                ...meta,
                 ...openClawResumeMeta(sessionId, this.options.agentCommand, this.options.agentArgv),
               }
-            : this.sessionMeta(),
+            : meta,
         }),
       authority,
     );
