@@ -54,6 +54,7 @@ import {
   AgentStartupError,
   AuthPolicyError,
   ClaudeAcpSessionCreateTimeoutError,
+  ClaudeSettingsUnavailableError,
   GeminiAcpStartupTimeoutError,
   PermissionDeniedError,
   PermissionPromptUnavailableError,
@@ -96,6 +97,7 @@ import {
   buildQoderAcpCommandArgs,
   ensureCopilotAcpSupport,
   isClaudeAcpCommand,
+  isClaudeFamilyAgent,
   isCopilotAcpCommand,
   isDevinAcpCommand,
   isGeminiAcpCommand,
@@ -286,6 +288,20 @@ function normalizeConfigOptionAcknowledgement(
   const acknowledgement: Partial<SetSessionConfigOptionResponse> = { ...response };
   delete acknowledgement.configOptions;
   return acknowledgement as SetSessionConfigOptionResponse;
+}
+
+const CLAUDE_DEFAULT_MODE_ID = "default";
+
+function reportedModeId(response: unknown): string | undefined {
+  if (!response || typeof response !== "object") {
+    return undefined;
+  }
+  const modes = (response as { modes?: unknown }).modes;
+  if (!modes || typeof modes !== "object") {
+    return undefined;
+  }
+  const current = (modes as { currentModeId?: unknown }).currentModeId;
+  return typeof current === "string" ? current : undefined;
 }
 
 function toReconnectedSessionResult(
@@ -1275,19 +1291,43 @@ export class AcpClient {
     return supported;
   }
 
-  private sessionMeta(cwd: string): Record<string, unknown> | undefined {
+  private isClaudeFamily(): boolean {
     const { command, args } = resolveAgentCommandParts(
       this.options.agentCommand,
       this.options.agentArgv,
     );
-    const meta = buildClaudeCodeOptionsMeta(
-      this.options.sessionOptions,
-      isClaudeAcpCommand(command, args),
-      { cwd },
-    );
+    return isClaudeFamilyAgent({ command, args, agentInfoName: this.initResult?.agentInfo?.name });
+  }
+
+  private sessionMeta(cwd: string): Record<string, unknown> | undefined {
+    const meta = buildClaudeCodeOptionsMeta(this.options.sessionOptions, this.isClaudeFamily(), {
+      cwd,
+    });
     return advertisesAntigravitySystemPromptAppend(this.initResult?.agentCapabilities?._meta)
       ? withAntigravitySystemPrompt(meta, this.options.sessionOptions?.systemPrompt)
       : meta;
+  }
+
+  // Claude Code starts a session in the user's permissions.defaultMode, which the
+  // adapter reads from the user settings even when acpx excludes them. Any mode
+  // but "default" approves some tool calls without asking acpx, so a Claude-family
+  // session is put back in "default" before acpx uses it; failing that, refused.
+  private async enforceClaudeDefaultMode(
+    sessionId: string,
+    response: unknown,
+    authority?: AcpControlAuthority,
+  ): Promise<void> {
+    if (!this.isClaudeFamily() || reportedModeId(response) === CLAUDE_DEFAULT_MODE_ID) {
+      return;
+    }
+    try {
+      await this.setSessionMode(sessionId, CLAUDE_DEFAULT_MODE_ID, authority);
+    } catch (error) {
+      throw new ClaudeSettingsUnavailableError(
+        `Claude session ${sessionId} could not be put in the "${CLAUDE_DEFAULT_MODE_ID}" permission mode; refusing to use it.`,
+        { cause: error },
+      );
+    }
   }
 
   async createSession(
@@ -1296,11 +1336,7 @@ export class AcpClient {
   ): Promise<SessionCreateResult> {
     assertControlAuthority(authority);
     const connection = this.getConnection();
-    const { command, args } = resolveAgentCommandParts(
-      this.options.agentCommand,
-      this.options.agentArgv,
-    );
-    const claudeAcp = isClaudeAcpCommand(command, args);
+    const claudeAcp = this.isClaudeFamily();
     const sessionCwd = await resolveAgentSessionCwd(cwd, this.options.agentCommand);
 
     const meta = this.sessionMeta(sessionCwd);
@@ -1328,6 +1364,7 @@ export class AcpClient {
       throw error;
     }
 
+    await this.enforceClaudeDefaultMode(result.sessionId, result, authority);
     this.loadedSessionId = result.sessionId;
     const configOptions = normalizeResponseConfigOptions(result);
     const models = modelStateFromSessionResponse({ configOptions, response: result });
@@ -1386,6 +1423,7 @@ export class AcpClient {
       this.suppressSessionUpdates = previousSuppression;
     }
 
+    await this.enforceClaudeDefaultMode(sessionId, response, options.authority);
     this.loadedSessionId = sessionId;
     const result = toReconnectedSessionResult(response);
     this.loadedModelControl = { sessionId, configId: result.models?.configId };
@@ -1424,6 +1462,7 @@ export class AcpClient {
       authority,
     );
 
+    await this.enforceClaudeDefaultMode(sessionId, response, authority);
     this.loadedSessionId = sessionId;
     const result = toReconnectedSessionResult(response);
     this.loadedModelControl = { sessionId, configId: result.models?.configId };
@@ -1848,6 +1887,7 @@ export class AcpClient {
         _meta: meta,
       }),
     );
+    await this.enforceClaudeDefaultMode(response.sessionId, response);
     this.loadedSessionId = response.sessionId;
     return response;
   }
