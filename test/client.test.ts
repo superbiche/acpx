@@ -1345,8 +1345,26 @@ test("before the egress cutover the settings may omit the egress hooks, never ca
   };
   const blocking = structuredClone(full);
   blocking.hooks.PostToolBatch[0].hooks[0].onFailure = "block";
-  const accepted = [{}, { hooks: {} }, { hooks: other }, { model: "x", hooks: other }, full];
-  const refused = [half, matcherOnly, blocking, { disableAllHooks: true }, { hooks: null }, []];
+  const accepted = [
+    {},
+    { hooks: {} },
+    { hooks: other },
+    { model: "x", hooks: other },
+    { disableAllHooks: false },
+    { disableAllHooks: null },
+    full,
+  ];
+  // #936 R1: any value but absent, null or false disables hooks, 0 included.
+  const refused = [
+    half,
+    matcherOnly,
+    blocking,
+    { disableAllHooks: true },
+    { disableAllHooks: 0 },
+    { disableAllHooks: "" },
+    { hooks: null },
+    [],
+  ];
   for (const settings of accepted) {
     assert.deepEqual(
       claudeEgressAdmissionViolations(settings, false, isUsable),
@@ -1693,10 +1711,14 @@ test("AcpClient delivers the user plugin to Claude-family sessions", async (t) =
   await fs.rm(plugin, { recursive: true, force: true });
   await writeUserPlugin(plugin, {});
   await fs.mkdir(path.join(plugin, "hooks"));
+  await fs.writeFile(path.join(plugin, "hooks", "extra.js"), "");
   const refused = createClientFixture(t, {
     client: { agentCommand: "npx -y @agentclientprotocol/claude-agent-acp" },
   });
-  await assert.rejects(refused.client.createSession(META_CWD), /found hooks/);
+  await assert.rejects(
+    refused.client.createSession(META_CWD),
+    /hooks directory must hold only the egress mod/,
+  );
   assert.equal(refused.messages.length, 0, "no session request may be sent");
 });
 
@@ -1862,6 +1884,113 @@ async function writeUserPlugin(
   }
 }
 
+const EGRESS_MOD_HEADER =
+  "// register.js — Claude Code user mod (egress redaction of tool-result rows).\n";
+
+async function writeEgressMod(
+  dir: string,
+  change: { hooks?: unknown; register?: string; extra?: string } = {},
+): Promise<void> {
+  const hooks = path.join(dir, "hooks");
+  await fs.mkdir(hooks, { recursive: true });
+  await fs.writeFile(
+    path.join(hooks, "hooks.json"),
+    JSON.stringify(change.hooks ?? { modules: ["./register.js"] }),
+  );
+  await fs.writeFile(
+    path.join(hooks, "register.js"),
+    change.register ?? `${EGRESS_MOD_HEADER}export default () => {};\n`,
+  );
+  if (change.extra) {
+    await fs.writeFile(path.join(hooks, change.extra), "");
+  }
+}
+
+// [name, how the plugin is made, expected refusal] for an egress mod that is not the one.
+function egressModRefusals(
+  write: typeof writeUserPlugin,
+  root: string,
+): Array<[string, (dir: string) => Promise<void>, RegExp]> {
+  const withMod =
+    (change: Parameters<typeof writeEgressMod>[1]) =>
+    async (d: string): Promise<void> => {
+      await write(d, {});
+      await writeEgressMod(d, change);
+    };
+  return [
+    ["mod extra hook file", withMod({ extra: "other.json" }), /must hold only the egress mod/],
+    [
+      "mod second module",
+      withMod({ hooks: { modules: ["./register.js", "./evil.js"] } }),
+      /not the egress mod's/,
+    ],
+    ["mod other module", withMod({ hooks: { modules: ["./evil.js"] } }), /not the egress mod's/],
+    [
+      "mod extra hooks key",
+      withMod({ hooks: { modules: ["./register.js"], shell: "x" } }),
+      /not the egress mod's/,
+    ],
+    ["mod foreign register", withMod({ register: "console.log(1)\n" }), /is not the egress mod/],
+    [
+      "mod oversized register",
+      withMod({ register: EGRESS_MOD_HEADER + "x".repeat(300 * 1024) }),
+      /larger than/,
+    ],
+    [
+      "mod register symlink",
+      async (d) => {
+        await write(d, {});
+        await writeEgressMod(d);
+        await fs.rm(path.join(d, "hooks", "register.js"));
+        await fs.writeFile(path.join(root, "elsewhere.js"), EGRESS_MOD_HEADER);
+        await fs.symlink(path.join(root, "elsewhere.js"), path.join(d, "hooks", "register.js"));
+      },
+      /not a regular file/,
+    ],
+    [
+      "mod hooks symlink",
+      async (d) => {
+        await write(d, {});
+        await fs.mkdir(path.join(root, "modsrc"), { recursive: true });
+        await fs.symlink(path.join(root, "modsrc"), path.join(d, "hooks"));
+      },
+      /not a real directory/,
+    ],
+    [
+      "mod manifest declares hooks",
+      async (d) => {
+        await write(d, { manifest: { name: "user", hooks: "./hooks/hooks.json" } });
+        await writeEgressMod(d);
+      },
+      /declares hooks/,
+    ],
+  ];
+}
+
+test("loadClaudeUserPlugin accepts the egress mod beside skills and agents", async () => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "acpx-claude-mod-"));
+  try {
+    const plugin = claudeUserPluginPath(root);
+    await writeUserPlugin(plugin, {
+      skills: { "my-inbox": "" },
+      agents: { "a.md": "" },
+    });
+    await writeEgressMod(plugin);
+    assert.deepEqual(loadClaudeUserPlugin(root), {
+      type: "local",
+      path: plugin,
+      skipMcpDiscovery: true,
+    });
+    // The mod alone, without skills or agents, also loads.
+    const alone = claudeUserPluginPath(path.join(root, "alone"));
+    await writeUserPlugin(alone, {});
+    await writeEgressMod(alone);
+    assert.equal(loadClaudeUserPlugin(path.join(root, "alone"))?.path, alone);
+  } finally {
+    await fs.rm(root, { recursive: true, force: true });
+  }
+});
+
 test("loadClaudeUserPlugin delivers skills and agents as-is and refuses any other plugin shape", async () => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), "acpx-claude-plugin-"));
   try {
@@ -1907,8 +2036,9 @@ test("loadClaudeUserPlugin delivers skills and agents as-is and refuses any othe
           await writeUserPlugin(d, {});
           await fs.mkdir(path.join(d, "hooks"));
         },
-        /found hooks/,
+        /hooks directory must hold only the egress mod/,
       ],
+      ...egressModRefusals(writeUserPlugin, root),
       [
         "plugin mcp file",
         async (d) => {
@@ -2254,6 +2384,15 @@ test("Claude settings file loader reads the fixed acpx path and validates it", a
         "project dir",
         JSON.stringify({ ...CLAUDE_SETTINGS_FIXTURE, env: { ACPX_CLAUDE_PROJECT_DIR: "/x" } }),
       ],
+      ...(
+        ["LIAISON_EGRESS_CUTOVER", "LIAISON_EGRESS_CUTOVER_FILE", "HOME", "XDG_STATE_HOME"] as const
+      ).map(
+        (name) =>
+          [
+            `egress switch ${name}`,
+            JSON.stringify({ ...CLAUDE_SETTINGS_FIXTURE, env: { [name]: "/x" } }),
+          ] as const,
+      ),
     ] as const) {
       const file = path.join(dir, `${name}.json`);
       if (content !== undefined) {
@@ -2261,6 +2400,16 @@ test("Claude settings file loader reads the fixed acpx path and validates it", a
       }
       assert.throws(() => loadClaudeCodeSettingsFile(file), ClaudeSettingsUnavailableError, name);
     }
+    // The refusal of an env switch names the env key and the renderer.
+    const switched = path.join(dir, "switch.json");
+    await fs.writeFile(
+      switched,
+      JSON.stringify({ ...CLAUDE_SETTINGS_FIXTURE, env: { LIAISON_EGRESS_CUTOVER: "0" } }),
+    );
+    assert.throws(
+      () => loadClaudeCodeSettingsFile(switched),
+      /env\.LIAISON_EGRESS_CUTOVER.*liaison acpx link/s,
+    );
     // A settings file derived from the user settings carries more than the contract.
     const derived: Record<string, unknown> = {
       ...structuredClone(CLAUDE_SETTINGS_FIXTURE),
