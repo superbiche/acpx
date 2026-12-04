@@ -10,6 +10,8 @@ import {
   type CommandCheck,
   isExecutableFile,
   isLiaisonEgressCutoverOn,
+  LIAISON_EGRESS_CUTOVER_ENV,
+  LIAISON_EGRESS_CUTOVER_FILE_ENV,
 } from "./claude-egress-contract.js";
 import { loadClaudeUserInstructions } from "./claude-user-instructions.js";
 import { loadClaudeUserPlugin } from "./claude-user-plugin.js";
@@ -499,6 +501,15 @@ export const CLAUDE_CHILD_ENV_OVERRIDES: Readonly<Record<string, string>> = Obje
   CLAUDE_CODE_DISABLE_CLAUDE_MDS: "0",
 });
 const CLAUDE_INCLUDE_USER_SETTINGS_ENV = "ACPX_CLAUDE_INCLUDE_USER_SETTINGS";
+// Names the settings `env` block must not set: they decide whether the egress hooks are
+// live (the cutover switch and its marker file, the HOME and XDG_STATE_HOME the marker
+// path derives from), so a derived settings file could turn redaction off or move it.
+const CLAUDE_SETTINGS_ENV_FORBIDDEN = [
+  LIAISON_EGRESS_CUTOVER_ENV,
+  LIAISON_EGRESS_CUTOVER_FILE_ENV,
+  "HOME",
+  "XDG_STATE_HOME",
+] as const;
 
 function isSwitchSet(value: string | undefined): boolean {
   const normalized = value?.trim().toLowerCase();
@@ -553,6 +564,7 @@ function forbiddenClaudeSettings(settings: Record<string, unknown>): string[] {
     ...Object.keys(CLAUDE_CHILD_ENV_OVERRIDES),
     CLAUDE_PROJECT_DIR_ENV,
     CLAUDE_INCLUDE_USER_SETTINGS_ENV,
+    ...CLAUDE_SETTINGS_ENV_FORBIDDEN,
   ]) {
     if (env[name] !== undefined) {
       forbidden.push(`env.${name}`);
@@ -584,7 +596,7 @@ export function loadClaudeCodeSettingsFile(
   const forbidden = forbiddenClaudeSettings(settings);
   if (forbidden.length > 0) {
     throw refuse(
-      `Claude settings file sets ${forbidden.join(", ")}, which would let tool calls or hooks escape the acpx permission policy: ${filePath}`,
+      `Claude settings file sets ${forbidden.join(", ")}, which would let tool calls or hooks escape the acpx permission policy, or switch the egress hooks off: ${filePath}; re-render it with \`liaison acpx link --install\` (which never derives them)`,
     );
   }
   return settings;

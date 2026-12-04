@@ -105,7 +105,9 @@ export function isExecutableFile(command: string): boolean {
   }
 }
 
-// A disabling key set to anything but absent or false turns the egress hooks off.
+// A disabling key set to anything but absent, null or the boolean false turns the egress
+// hooks off: 0, "" and "false" count as set. Liaison's contract.py disabling_keys is the
+// same rule (identity with None and False, so Python's 0 == False does not hide a 0).
 export function claudeDisablingKeys(settings: Record<string, unknown>): string[] {
   return CLAUDE_EGRESS_CONTRACT.disablingKeys.filter(
     (key) => settings[key] !== undefined && settings[key] !== null && settings[key] !== false,

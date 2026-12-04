@@ -12,6 +12,16 @@ import { ClaudeSettingsUnavailableError } from "../errors.js";
 // manifest with only name, description and version. A stale or hand-edited plugin
 // that fails this never loads.
 //
+// One exception: the egress mod, the `hooks/` entry Liaison renders from its own
+// payload (`liaison acpx link`, once the egress cutover is on). It is recognized, not
+// trusted: `hooks/` must hold exactly `hooks.json` and `register.js`, both regular
+// files; `hooks.json` must be exactly {"modules":["./register.js"]}; `register.js`
+// must be a bounded text file that opens with the egress mod's header line. A
+// hand-edited hooks.json (more modules, other hook files) never loads. The header line
+// and the size bound do not authenticate the code (anyone who can write this directory
+// can write that line): they refuse a stale, foreign or truncated entry, the same
+// discipline as the other entries; the operator's tooling owns the bytes.
+//
 // Skill and agent content is delivered as-is: their frontmatter is not screened
 // here. A grant key in it (allowed-tools, hooks, permissionMode) can pre-approve
 // tool calls without an ACP permission request; that is Claude Code / adapter
@@ -19,7 +29,11 @@ import { ClaudeSettingsUnavailableError } from "../errors.js";
 
 export type ClaudeUserPlugin = { type: "local"; path: string; skipMcpDiscovery: true };
 
-const PLUGIN_ENTRIES = new Set([".claude-plugin", "skills", "agents"]);
+const PLUGIN_ENTRIES = new Set([".claude-plugin", "skills", "agents", "hooks"]);
+const EGRESS_MOD_FILES = ["hooks.json", "register.js"];
+const EGRESS_MOD_HEADER =
+  "// register.js — Claude Code user mod (egress redaction of tool-result rows).";
+const EGRESS_MOD_MAX_BYTES = 256 * 1024;
 const MANIFEST_KEYS = new Set(["name", "description", "version"]);
 
 export function claudeUserPluginPath(home: string = os.homedir()): string {
@@ -94,6 +108,59 @@ function checkAgents(dir: string): void {
   }
 }
 
+function checkEgressMod(dir: string): void {
+  realDirectory(dir, "Claude user plugin hooks directory");
+  const entries = readdirSync(dir).toSorted();
+  if (entries.join("\0") !== EGRESS_MOD_FILES.join("\0")) {
+    throw refuse(
+      `Claude user plugin hooks directory must hold only the egress mod (${EGRESS_MOD_FILES.join(", ")}), found ${entries.join(", ") || "nothing"}: ${dir}`,
+    );
+  }
+  for (const name of EGRESS_MOD_FILES) {
+    const file = path.join(dir, name);
+    if (!lstatSafe(file)?.isFile()) {
+      throw refuse(`Claude user plugin egress mod file is not a regular file: ${file}`);
+    }
+  }
+  checkEgressModHooks(dir);
+  checkEgressModRegister(path.join(dir, "register.js"));
+}
+
+function checkEgressModHooks(dir: string): void {
+  let hooks: unknown;
+  try {
+    hooks = JSON.parse(readFileSync(path.join(dir, "hooks.json"), "utf8"));
+  } catch (error) {
+    throw refuse(`Claude user plugin hooks.json is not valid JSON: ${dir}`, error);
+  }
+  const modules = isRecordValue(hooks) ? hooks.modules : undefined;
+  const exact =
+    isRecordValue(hooks) &&
+    Object.keys(hooks).length === 1 &&
+    Array.isArray(modules) &&
+    modules.length === 1 &&
+    modules[0] === "./register.js";
+  if (!exact) {
+    throw refuse(`Claude user plugin hooks.json is not the egress mod's: ${dir}`);
+  }
+}
+
+function checkEgressModRegister(register: string): void {
+  if (statSync(register).size > EGRESS_MOD_MAX_BYTES) {
+    throw refuse(
+      `Claude user plugin egress mod is larger than ${EGRESS_MOD_MAX_BYTES} bytes: ${register}`,
+    );
+  }
+  const text = readFileSync(register, "utf8");
+  if (!text.startsWith(`${EGRESS_MOD_HEADER}\n`) || text.includes("\0")) {
+    throw refuse(`Claude user plugin register.js is not the egress mod: ${register}`);
+  }
+}
+
+function isRecordValue(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
 function lstatSafe(file: string) {
   try {
     return lstatSync(file);
@@ -130,7 +197,7 @@ function checkPluginEntries(dir: string): void {
   const unexpected = entries.filter((entry) => !PLUGIN_ENTRIES.has(entry));
   if (unexpected.length > 0) {
     throw refuse(
-      `Claude user plugin may hold only skills and agents, found ${unexpected.toSorted().join(", ")}: ${dir}`,
+      `Claude user plugin may hold only skills, agents and the egress mod, found ${unexpected.toSorted().join(", ")}: ${dir}`,
     );
   }
   if (!entries.includes(".claude-plugin")) {
@@ -142,5 +209,8 @@ function checkPluginEntries(dir: string): void {
   }
   if (entries.includes("agents")) {
     checkAgents(path.join(dir, "agents"));
+  }
+  if (entries.includes("hooks")) {
+    checkEgressMod(path.join(dir, "hooks"));
   }
 }
