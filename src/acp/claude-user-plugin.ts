@@ -15,7 +15,8 @@ import { ClaudeSettingsUnavailableError } from "../errors.js";
 // One exception: the egress mod, the `hooks/` entry Liaison renders from its own
 // payload (`liaison acpx link`, once the egress cutover is on). It is recognized, not
 // trusted: `hooks/` must hold exactly `hooks.json` and `register.js`, both regular
-// files; `hooks.json` must be exactly {"modules":["./register.js"]}; `register.js`
+// files; `hooks.json` must parse to an object whose only key is `modules`, holding the
+// single module "./register.js" (a shape check, not a byte comparison); `register.js`
 // must be a bounded text file that opens with the egress mod's header line. A
 // hand-edited hooks.json (more modules, other hook files) never loads. The header line
 // and the size bound do not authenticate the code (anyone who can write this directory
