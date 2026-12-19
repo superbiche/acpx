@@ -6500,7 +6500,7 @@ for (const connection of ["load", "resume"]) {
 for (const connection of ["load", "resume"]) {
   test(`integration: Claude ${connection} omits a saved default model override after reconnect`, async () => {
     await withTempHome(async (homeDir) => {
-      // Pin the opt-in so the expected settingSources do not depend on the caller environment.
+      const claudeSettings = await writeClaudeSettings(homeDir);
       const cliOptions = { env: { ACPX_CLAUDE_INCLUDE_USER_SETTINGS: "0" } };
       const sessionIdMarker = path.join(homeDir, "claude-session-id");
       const base = [
@@ -6560,7 +6560,17 @@ for (const connection of ["load", "resume"]) {
           "reconnect must target the persisted conversation",
         );
         assert.deepStrictEqual((reconnect.params as { _meta?: unknown })._meta, {
-          claudeCode: { options: { settingSources: ["project", "local"] } },
+          claudeCode: {
+            options: {
+              systemPrompt: { type: "preset", preset: "claude_code", snapshot: false },
+              settingSources: ["project", "local"],
+              settings: claudeSettings,
+              managedSettings: { allowManagedPermissionRulesOnly: true, permissions: {} },
+              allowDangerouslySkipPermissions: false,
+              projectConfigRoot: path.join(homeDir, ".acpx", "claude-project-config"),
+              env: { ...CLAUDE_CHILD_ENV_OVERRIDES, ACPX_CLAUDE_PROJECT_DIR: homeDir },
+            },
+          },
         });
       } finally {
         await runCli([...base, "sessions", "close"], homeDir, cliOptions);
