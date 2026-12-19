@@ -1240,7 +1240,7 @@ for (const scenario of [
     },
     meta: {
       claudeCode: {
-        options: { settingSources: ["project", "local"], disallowedTools: ["Bash", "WebFetch"] },
+        options: { ...claudeIsolationOptions(), disallowedTools: ["Bash", "WebFetch"] },
       },
     },
   },
@@ -1260,7 +1260,7 @@ for (const scenario of [
       agentCommand: "npx -y @agentclientprotocol/claude-agent-acp",
       sessionOptions: { model: "default" },
     },
-    meta: { claudeCode: { options: { settingSources: ["project", "local"] } } },
+    meta: { claudeCode: { options: claudeIsolationOptions() } },
   },
   {
     name: "AcpClient preserves a non-Claude model named default",
@@ -1398,7 +1398,7 @@ test("AcpClient negotiates MCP transports again on each connection", async (t) =
   }
 });
 
-for (const method of ["load", "resume"] as const) {
+for (const method of ["load", "resume", "fork"] as const) {
   test(`AcpClient ${method} preserves Claude setting isolation and session metadata`, async (t) => {
     pinClaudeUserSettingsOptOut(t);
     const fixture = createClientFixture(t, {
@@ -1414,10 +1414,12 @@ for (const method of ["load", "resume"] as const) {
       },
     });
     const cwd = path.resolve("/tmp/acpx-client-meta");
-    const pending = fixture.track(
+    const pending = fixture.track<unknown>(
       method === "load"
         ? fixture.client.loadSession("session-meta", cwd)
-        : fixture.client.resumeSession("session-meta", cwd),
+        : method === "resume"
+          ? fixture.client.resumeSession("session-meta", cwd)
+          : fixture.client.forkSession("session-meta", cwd),
     );
     const request = await fixture.message(0);
     assert("method" in request);
@@ -1442,7 +1444,7 @@ for (const method of ["load", "resume"] as const) {
         systemPrompt: "synthetic",
       },
     });
-    await fixture.reply(request, { modes: DEFAULT_MODE_STATE });
+    await fixture.reply(request, { sessionId: "session-meta", modes: DEFAULT_MODE_STATE });
     await pending;
   });
 }
@@ -1942,19 +1944,21 @@ function setEnvForTest(t: TestContext, values: Record<string, string>): void {
 
 function openClaudeSessionIn(
   fixture: ReturnType<typeof createClientFixture>,
-  method: "create" | "load" | "resume",
+  method: "create" | "load" | "resume" | "fork",
   cwd: string = META_CWD,
 ): Promise<unknown> {
-  return fixture.track(
+  return fixture.track<unknown>(
     method === "create"
       ? fixture.client.createSession(cwd)
       : method === "load"
         ? fixture.client.loadSession("session-meta", cwd)
-        : fixture.client.resumeSession("session-meta", cwd),
+        : method === "resume"
+          ? fixture.client.resumeSession("session-meta", cwd)
+          : fixture.client.forkSession("session-meta", cwd),
   );
 }
 
-for (const method of ["create", "load", "resume"] as const) {
+for (const method of ["create", "load", "resume", "fork"] as const) {
   test(`AcpClient ${method} refuses a Claude session asked to include the user settings`, async (t) => {
     setEnvForTest(t, { ACPX_CLAUDE_INCLUDE_USER_SETTINGS: "0" });
     for (const value of ["1", "true", "yes"]) {
@@ -2567,19 +2571,21 @@ test("AcpClient lifts deny and ask rules into the managed permission tier", asyn
 
 function openClaudeSession(
   fixture: ReturnType<typeof createClientFixture>,
-  method: "create" | "load" | "resume",
+  method: "create" | "load" | "resume" | "fork",
 ): Promise<unknown> {
   const cwd = path.resolve("/tmp/acpx-client-meta");
-  return fixture.track(
+  return fixture.track<unknown>(
     method === "create"
       ? fixture.client.createSession(cwd)
       : method === "load"
         ? fixture.client.loadSession("session-meta", cwd)
-        : fixture.client.resumeSession("session-meta", cwd),
+        : method === "resume"
+          ? fixture.client.resumeSession("session-meta", cwd)
+          : fixture.client.forkSession("session-meta", cwd),
   );
 }
 
-for (const method of ["create", "load", "resume"] as const) {
+for (const method of ["create", "load", "resume", "fork"] as const) {
   for (const modes of [{ currentModeId: "auto", availableModes: [] }, undefined]) {
     test(`AcpClient ${method} puts a Claude session reported in ${modes?.currentModeId ?? "no"} mode back in default`, async (t) => {
       const fixture = createClientFixture(t, {
