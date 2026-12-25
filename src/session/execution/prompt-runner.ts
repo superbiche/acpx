@@ -63,6 +63,7 @@ function buildDirectConnectedSessionOptions<T>(
     mcpServers: options.mcpServers,
     nonInteractivePermissions: options.nonInteractivePermissions,
     agentProcessEnvironment: options.agentProcessEnvironment,
+    deniedCwdRoots: options.deniedCwdRoots,
     authCredentials: options.authCredentials,
     authPolicy: options.authPolicy,
     fs: options.fs,

@@ -22,7 +22,10 @@ export type ProbeRuntimeDeps = {
   clientFactory?: (options: ConstructorParameters<typeof AcpClient>[0]) => AcpClient;
 };
 
-export type InspectAgentModelsOptions = Pick<AcpRuntimeOptions, "launchProcess"> & {
+export type InspectAgentModelsOptions = Pick<
+  AcpRuntimeOptions,
+  "launchProcess" | "deniedCwdRoots"
+> & {
   agentCommand: string[];
   cwd: string;
   signal?: AbortSignal;
@@ -150,6 +153,7 @@ async function withInspectionClient<T>(
   const client = new AcpClient({
     ...normalizeAgentCommandInput(options.agentCommand),
     launchProcess: options.launchProcess,
+    deniedCwdRoots: options.deniedCwdRoots,
     cwd: options.cwd,
     agentProcessEnv: options.agentProcessEnv,
     agentProcessEnvAllow: options.agentProcessEnvAllow,
@@ -322,6 +326,7 @@ function createProbeClient(
   const clientOptions = {
     ...agentCommand,
     launchProcess: options.launchProcess,
+    deniedCwdRoots: options.deniedCwdRoots,
     cwd: options.cwd,
     agentProcessEnv: options.agentProcessEnv,
     agentProcessEnvAllow: options.agentProcessEnvAllow,

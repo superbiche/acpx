@@ -60,6 +60,7 @@ export async function handleFlowRun(
       return { ...agent, agentProcessEnvironment: agentProcessEnvironment(agentEnv) };
     },
     permissionMode,
+    deniedCwdRoots: config.deniedCwdRoots,
     mcpServers: config.mcpServers,
     nonInteractivePermissions: globalFlags.nonInteractivePermissions,
     permissionPolicy,

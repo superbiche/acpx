@@ -1,4 +1,5 @@
 import { AcpClient } from "../../acp/client.js";
+import { assertCwdAllowed } from "../../acp/denied-cwd.js";
 import { formatErrorMessage } from "../../acp/error-normalization.js";
 import { withTimeout } from "../../async-control.js";
 import { checkpointPerfMetricsCapture } from "../../perf-metrics-capture.js";
@@ -97,6 +98,7 @@ function createQueueOwnerSharedClient(
     permissionMode: options.permissionMode,
     nonInteractivePermissions: options.nonInteractivePermissions,
     ...options.agentProcessEnvironment,
+    deniedCwdRoots: options.deniedCwdRoots,
     authCredentials: options.authCredentials,
     authPolicy: options.authPolicy,
     fs: options.fs,
@@ -396,6 +398,7 @@ async function runQueueOwnerRuntime(
   bindStopRequest: (requestStop: () => void) => void,
 ): Promise<void> {
   const sessionRecord = await resolveSessionRecord(options.sessionId);
+  assertCwdAllowed(sessionRecord.cwd, options.deniedCwdRoots);
   let owner: SessionQueueOwner | undefined;
   let heartbeatTimer: NodeJS.Timeout | undefined;
   const sharedClient = createQueueOwnerSharedClient(options, sessionRecord);
@@ -408,8 +411,9 @@ async function runQueueOwnerRuntime(
   let activeControls: ActiveSessionController | undefined;
   let backendCloseRequest: Promise<boolean> | undefined;
   const controls = new QueueOwnerControlAdmission({
-    runIdle: async (invoke, controlOptions) =>
-      await runIdleOwnerControl(
+    runIdle: async (invoke, controlOptions) => {
+      assertCwdAllowed(sessionRecord.cwd, options.deniedCwdRoots);
+      return await runIdleOwnerControl(
         {
           ...controlOptions,
           client: sharedClient,
@@ -418,7 +422,8 @@ async function runQueueOwnerRuntime(
           onRetirementFailure: () => shutdown.request(),
         },
         invoke,
-      ),
+      );
+    },
   });
 
   const applyPendingCancel = async (): Promise<boolean> => {
@@ -576,6 +581,7 @@ async function runQueueOwnerRuntime(
             mcpServers: options.mcpServers,
             nonInteractivePermissions: options.nonInteractivePermissions,
             agentProcessEnvironment: options.agentProcessEnvironment,
+            deniedCwdRoots: options.deniedCwdRoots,
             authCredentials: options.authCredentials,
             authPolicy: options.authPolicy,
             suppressSdkConsoleErrors: options.suppressSdkConsoleErrors,
@@ -616,6 +622,8 @@ async function runQueueOwnerRuntime(
 export async function sendSession(options: SessionSendOptions): Promise<SessionSendOutcome> {
   options.signal?.throwIfAborted();
   const waitForCompletion = options.waitForCompletion !== false;
+  const { cwd } = await resolveSessionRecord(options.sessionId);
+  assertCwdAllowed(cwd, options.deniedCwdRoots);
 
   const queuedToOwner = await submitToRunningOwner(options, waitForCompletion);
   if (queuedToOwner) {

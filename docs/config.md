@@ -13,7 +13,7 @@ description: Global and project JSON config files, supported keys, precedence ru
 3. CLI flags
 ```
 
-Each layer is a partial override merged on top of the previous one. Missing keys inherit; arrays and objects are replaced rather than deep-merged, except that `agents` and `auth` merge by key. A project agent entry replaces the entire same-named global entry, and a project auth value replaces the same method's global value. Other global agent and auth entries remain available.
+Each layer is a partial override merged on top of the previous one. Missing keys inherit; arrays and objects are replaced rather than deep-merged, except that `agents` and `auth` merge by key and `deniedCwdRoots` accumulates. A project agent entry replaces the entire same-named global entry, and a project auth value replaces the same method's global value. Other global agent and auth entries remain available.
 
 When top-level `--cwd` or `--mcp-config` flags repeat, the final occurrence wins. Project configuration comes from that effective cwd, and relative MCP config paths resolve against it regardless of flag order.
 
@@ -71,6 +71,7 @@ created `.acpx` directory uses `0700`. Existing config files are never replaced.
 | `mcpServers`                | array            | `[]`              | MCP servers sent to new and loaded ACP sessions. Project values replace global values.             |
 | `agents`                    | object           | `{}`              | Override or add agent commands (see below).                                                        |
 | `auth`                      | object           | `{}`              | ACP auth-method credential map (see below).                                                        |
+| `deniedCwdRoots`            | array            | `[]`              | Directory trees in which no agent runs. Project values add to global values (see below).           |
 
 CLI flags always override these values. For example, `--approve-all` wins over `defaultPermissions: "deny-all"`.
 
@@ -88,6 +89,47 @@ acpx --cwd /workspace --mcp-config /run/job-mcp.json codex 'use the configured t
 
 An existing persistent session cannot switch MCP configurations while its queue owner is live.
 Close that session first, then retry with the new `--mcp-config` file.
+
+## Denied working directories
+
+`deniedCwdRoots` lists directories in which acpx never runs an agent:
+
+```json
+{
+  "deniedCwdRoots": ["~/untrusted", "/srv/quarantine"]
+}
+```
+
+- An entry denies that directory **and everything below it**. `/srv/quarantine` does not deny
+  `/srv` or `/srv/quarantine-old`. Denying your home directory therefore denies every workspace in it.
+- Paths are compared after resolving symlinks on both sides, as `pwd -P` does. A link into a denied
+  root is refused; a link inside one that leads elsewhere is not. A root that does not exist yet is
+  compared as written.
+- Entries must be absolute or start with `~/` (or be `~`). Empty and relative entries, `..`
+  segments, `~user`, surrounding whitespace, and non-strings are configuration errors. Entries are
+  literal: there are no globs or environment variables.
+- Project config can only add roots. An empty list, `null`, or a missing key in `.acpxrc.json`
+  leaves the global list intact.
+
+The check is on the session's own directory, so it applies to registered agents and raw `--agent`
+commands, to `exec`, `compare`, `sessions new`, `sessions ensure`, and agent-side `sessions list`, to
+prompts, steering, and `set*` controls on sessions saved before the root was denied, and to flow ACP
+nodes. It runs before acpx launches the agent, contacts a queue owner, or changes session state.
+Reading and stopping stay available: `sessions list --local`, `sessions show`, `status`, `cancel`, and
+`sessions close` still work.
+
+A refusal exits `1` with `detailCode` `CWD_DENIED` and names the directory and the denied root.
+
+`acpx/runtime` and `acpx/flows` read the global list themselves at every check, so embedding hosts
+obey it without passing anything and a change applies to the next turn of a running process. They do
+not read project config; `AcpRuntimeOptions.deniedCwdRoots` adds host-specific roots. If
+`~/.acpx/config.json` exists but cannot be read or parsed, they refuse with `CWD_POLICY_UNAVAILABLE`.
+Only a missing file or a missing `~/.acpx` counts as no config: a symlink whose target is missing, or
+an `~/.acpx` that is not a directory, refuses too. The CLI applies the same rule to `.acpxrc.json`,
+so a `--cwd` that is a regular file refuses.
+
+This is a launch policy, not a sandbox: an agent allowed to start elsewhere can still change
+directory, open ACP terminals, or read files there, and flow shell actions are not covered.
 
 ## The `agents` map
 

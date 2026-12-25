@@ -366,6 +366,8 @@ export type ResolvedFlowAgent = {
 export type FlowRunnerOptions = {
   resolveAgent: (profile?: string) => ResolvedFlowAgent;
   permissionMode: PermissionMode;
+  /** Added to the global config's `deniedCwdRoots`; applies to ACP nodes. */
+  deniedCwdRoots?: readonly string[];
   mcpServers?: McpServer[];
   nonInteractivePermissions?: NonInteractivePermissionPolicy;
   permissionPolicy?: PermissionPolicy;

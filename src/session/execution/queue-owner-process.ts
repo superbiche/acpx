@@ -17,6 +17,7 @@ export type QueueOwnerRuntimeOptions = {
   permissionMode: PermissionMode;
   nonInteractivePermissions?: NonInteractivePermissionPolicy;
   agentProcessEnvironment?: AgentProcessEnvironment;
+  deniedCwdRoots?: readonly string[];
   authCredentials?: Record<string, string>;
   authPolicy?: AuthPolicy;
   fs?: boolean;
@@ -143,6 +144,7 @@ export function queueOwnerRuntimeOptionsFromSend(
     permissionMode: options.permissionMode,
     nonInteractivePermissions: options.nonInteractivePermissions,
     agentProcessEnvironment: options.agentProcessEnvironment,
+    deniedCwdRoots: options.deniedCwdRoots,
     authCredentials: options.authCredentials,
     authPolicy: options.authPolicy,
     fs: options.fs,

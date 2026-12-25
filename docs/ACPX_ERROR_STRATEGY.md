@@ -96,6 +96,12 @@ Agent-spawn policy:
 - describe an `ENOTDIR` spawn failure (a regular file used as the working directory) the same way, without the `AGENT_SPAWN_ENOENT` detail code
 - leave other spawn failures on the generic runtime path
 
+Denied working-directory policy:
+
+- keep top-level `code` as `RUNTIME`; retrying cannot succeed, so `retryable` is `false`
+- use `detailCode=CWD_DENIED` when `deniedCwdRoots` covers the session directory; the message names the directory and the denied root
+- use `detailCode=CWD_POLICY_UNAVAILABLE` when the global config exists but its deny list cannot be established; a symlink with a missing target or a non-directory in the path (`ENOTDIR`) counts as existing, and the CLI applies the same rule to a project `.acpxrc.json`
+
 ## Queue detail codes (initial set)
 
 - `QUEUE_OWNER_CLOSED`

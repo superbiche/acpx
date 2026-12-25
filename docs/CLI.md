@@ -515,7 +515,10 @@ Supported keys:
 }
 ```
 
-CLI flags always override config values.
+CLI flags always override config values. `deniedCwdRoots` is the exception to both rules: project
+values add to global ones, and no flag lifts them. acpx refuses to run any agent, including a raw
+`--agent` command or a saved session, in a listed directory or below it; see
+[Denied working directories](config.md#denied-working-directories).
 
 Custom agents should use structured `agents.<name>.argv`, which is required on Windows. Legacy
 `command` plus `args` entries migrate when `command` is an unquoted executable with no whitespace.

@@ -137,6 +137,7 @@ import {
   captureCommandProbeOutput,
   CommandProbeAdmissionError,
 } from "./command-probe.js";
+import { assertCwdAllowed } from "./denied-cwd.js";
 import { extractAcpError } from "./error-shapes.js";
 import { isInheritedEnvName, snapshotEnvNames, type InheritedEnvPolicy } from "./inherited-env.js";
 import {
@@ -745,6 +746,8 @@ export class AcpClient {
     options?: Pick<AcpClientOptions, "sessionOptions">,
   ): Promise<void> {
     assertControlAuthority(authority);
+    // Last common point of every launch path; callers check earlier to keep state untouched.
+    assertCwdAllowed(this.options.cwd, this.options.deniedCwdRoots);
     if (options) {
       this.options.sessionOptions = structuredClone(options.sessionOptions);
     }
@@ -1419,6 +1422,12 @@ export class AcpClient {
     });
   }
 
+  // The session directory may differ from the one the agent process was launched in.
+  private async resolveSessionCwd(cwd: string): Promise<string> {
+    assertCwdAllowed(cwd, this.options.deniedCwdRoots);
+    return await resolveAgentSessionCwd(cwd, this.options.agentCommand);
+  }
+
   async createSession(
     cwd = this.options.cwd,
     authority?: AcpControlAuthority,
@@ -1426,7 +1435,7 @@ export class AcpClient {
     assertControlAuthority(authority);
     const connection = this.getConnection();
     const claudeAcp = this.isClaudeFamily();
-    const sessionCwd = await resolveAgentSessionCwd(cwd, this.options.agentCommand);
+    const sessionCwd = await this.resolveSessionCwd(cwd);
 
     const meta = this.sessionMeta(sessionCwd);
     let result: NewSessionResponse;
@@ -1484,7 +1493,7 @@ export class AcpClient {
       return await this.resumeSession(sessionId, cwd, options.authority);
     }
     const connection = this.getConnection();
-    const sessionCwd = await resolveAgentSessionCwd(cwd, this.options.agentCommand);
+    const sessionCwd = await this.resolveSessionCwd(cwd);
     assertControlAuthority(options.authority);
     const meta = this.sessionMeta(sessionCwd);
     const previousSuppression = this.suppressSessionUpdates;
@@ -1533,7 +1542,7 @@ export class AcpClient {
       );
     }
     const connection = this.getConnection();
-    const sessionCwd = await resolveAgentSessionCwd(cwd, this.options.agentCommand);
+    const sessionCwd = await this.resolveSessionCwd(cwd);
     const meta = this.sessionMeta(sessionCwd);
     const response = await this.runConnectionRequest(
       () =>
@@ -1975,7 +1984,7 @@ export class AcpClient {
 
   async forkSession(sessionId: string, cwd = this.options.cwd): Promise<ForkSessionResponse> {
     const connection = this.getConnection();
-    const sessionCwd = await resolveAgentSessionCwd(cwd, this.options.agentCommand);
+    const sessionCwd = await this.resolveSessionCwd(cwd);
     const meta = this.sessionMeta(sessionCwd);
     const response = await this.runConnectionRequest(() =>
       connection.agent.request(methods.agent.session.fork, {

@@ -1,6 +1,7 @@
 import path from "node:path";
 import { performance } from "node:perf_hooks";
 import { Command, InvalidArgumentError } from "commander";
+import { assertCwdAllowed } from "../acp/denied-cwd.js";
 import { normalizeOutputError } from "../acp/error-normalization.js";
 import { TimeoutError } from "../async-control.js";
 import { DISCARD_OUTPUT_FORMATTER } from "../session/execution/discard-output.js";
@@ -385,6 +386,8 @@ export function registerCompareCommand(program: Command, config: ResolvedAcpxCon
       throw new InvalidArgumentError("Do not combine compare with --agent; pass agent names");
     }
 
+    // One refusal for the command, not an error row per agent.
+    assertCwdAllowed(globalFlags.cwd, config.deniedCwdRoots);
     const outputPolicy = resolveOutputPolicy(globalFlags.format, globalFlags.jsonStrict === true);
     const promptFile = resolvePromptFile(flags);
     const { promptTokens } = scanCompareArgs(program.args.slice(1));

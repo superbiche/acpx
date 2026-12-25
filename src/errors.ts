@@ -283,6 +283,27 @@ export class ClaudePermissionModeLockedError extends AcpxOperationalError {
   }
 }
 
+/** A `deniedCwdRoots` refusal: nothing was launched, sent or saved for the session. */
+export class DeniedCwdError extends AcpxOperationalError {
+  readonly cwd: string;
+  readonly deniedRoot: string;
+
+  constructor(cwd: string, deniedRoot: string, physicalCwd: string = cwd) {
+    const resolved = physicalCwd === cwd ? "" : ` (resolves to ${physicalCwd})`;
+    super(
+      `Refusing to run an agent in ${cwd}${resolved}: deniedCwdRoots denies ${deniedRoot} and everything below it`,
+      {
+        outputCode: "RUNTIME",
+        detailCode: "CWD_DENIED",
+        origin: "runtime",
+        retryable: false,
+      },
+    );
+    this.cwd = cwd;
+    this.deniedRoot = deniedRoot;
+  }
+}
+
 export class CopilotAcpUnsupportedError extends AcpxOperationalError {
   constructor(message: string, options?: AcpxErrorOptions) {
     super(message, {

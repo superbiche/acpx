@@ -6,6 +6,10 @@ Repo: https://github.com/openclaw/acpx
 
 ## Unreleased
 
+### Changes
+
+- Config: `deniedCwdRoots` lists directory trees in which acpx never runs an agent. It covers registered agents, raw `--agent` commands, saved sessions, flow ACP nodes, and hosts embedding `acpx/runtime`, compares physical paths, and refuses with `CWD_DENIED` before launching anything or changing session state. Project config can add roots but not remove global ones. See [Denied working directories](docs/config.md#denied-working-directories).
+
 ### Fixes
 
 - Claude: built-in sessions pass `~/.acpx/claude-settings.json` to Claude Code as flag settings and refuse to create, load or resume when it is missing or invalid, or, once the Liaison egress cutover is on, when it lacks the declared egress hook contract with executable commands (see below). `ACPX_CLAUDE_INCLUDE_USER_SETTINGS` no longer brings the user settings back: it refuses the session. Thanks @superbiche.

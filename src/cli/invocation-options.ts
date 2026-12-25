@@ -26,6 +26,7 @@ export function sessionConnectionOptions(
 ): SessionConnectionOptions {
   return {
     agentProcessEnvironment: agentProcessEnvironment(agent?.agentEnv),
+    deniedCwdRoots: config.deniedCwdRoots,
     mcpServers: config.mcpServers,
     nonInteractivePermissions: globalFlags.nonInteractivePermissions,
     authCredentials: config.auth,

@@ -48,6 +48,8 @@ import { runtimeEventFromMessage } from "./public/events.js";
 
 export type SharedAcpRuntimeOptions = {
   cwd: string;
+  /** Added to `deniedCwdRoots` of `~/.acpx/config.json`, which always applies. */
+  deniedCwdRoots?: readonly string[];
   agentRegistry?: AcpAgentRegistry;
   permissionMode: PermissionMode;
   nonInteractivePermissions?: NonInteractivePermissionPolicy;
@@ -432,6 +434,7 @@ export class SharedAcpRuntime {
         sessionId,
         modeId: input.mode,
         timeoutMs: this.options.timeoutMs,
+        deniedCwdRoots: this.options.deniedCwdRoots,
         assertDispatch: assertAuthority,
       }),
     );
@@ -445,6 +448,7 @@ export class SharedAcpRuntime {
         sessionId,
         modelId: input.model,
         timeoutMs: this.options.timeoutMs,
+        deniedCwdRoots: this.options.deniedCwdRoots,
         assertDispatch: assertAuthority,
       }),
     );
@@ -467,6 +471,7 @@ export class SharedAcpRuntime {
           configId,
           value: input.value,
           timeoutMs: this.options.timeoutMs,
+          deniedCwdRoots: this.options.deniedCwdRoots,
           assertDispatch: assertAuthority,
         });
       },

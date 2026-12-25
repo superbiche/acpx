@@ -23,6 +23,8 @@ import type {
 import type { SessionConfigurationOptions } from "../configuration.js";
 
 export type SessionConnectionOptions = {
+  /** Added to the global config's `deniedCwdRoots`. */
+  deniedCwdRoots?: readonly string[];
   agentProcessEnvironment?: AgentProcessEnvironment;
   mcpServers?: McpServer[];
   nonInteractivePermissions?: NonInteractivePermissionPolicy;
@@ -148,6 +150,7 @@ export type SessionCancelResult = {
 /** Identifies a session control request that only a running queue owner serves. */
 export type SessionControlOwnerOptions = {
   sessionId: string;
+  deniedCwdRoots?: readonly string[];
   timeoutMs?: number;
   verbose?: boolean;
   /**

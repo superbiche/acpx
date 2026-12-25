@@ -528,6 +528,13 @@ export type AcpRuntimeSessionPermissions = Partial<
 
 export type AcpRuntimeOptions = {
   cwd: string;
+  /**
+   * Absolute or `~/` directories in which no agent may run, nor anywhere below them.
+   * Added to `deniedCwdRoots` of `~/.acpx/config.json`, which always applies to this
+   * runtime; omitting or emptying this option lifts nothing. Checked on physical paths
+   * before every ensure, turn, control and launch, so saved sessions are refused too.
+   */
+  deniedCwdRoots?: readonly string[];
   /** Trusted child-only environment, snapshotted at construction and never persisted. */
   agentProcessEnv?: Record<string, string>;
   /**

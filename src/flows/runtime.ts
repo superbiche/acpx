@@ -1,4 +1,5 @@
 import type { AcpClient } from "../acp/client.js";
+import { assertCwdAllowed } from "../acp/denied-cwd.js";
 import { agentEnvironmentIdentity } from "../acp/inherited-env.js";
 import { InterruptedError, withInterrupt } from "../async-control.js";
 import { promptToDisplayText } from "../prompt-content.js";
@@ -198,6 +199,7 @@ export class FlowRunner {
     this.defaultCwd = options.resolveAgent(undefined).cwd;
     this.connectionOptions = {
       permissionMode: options.permissionMode,
+      deniedCwdRoots: options.deniedCwdRoots,
       mcpServers: options.mcpServers,
       nonInteractivePermissions: options.nonInteractivePermissions,
       permissionPolicy: options.permissionPolicy,
@@ -834,6 +836,7 @@ export class FlowRunner {
       cwd: await resolveNodeCwd(resolvedAgent.cwd, node.cwd, context.nodeContext),
     };
     context.attempt.assertActive();
+    assertCwdAllowed(agentInfo.cwd, this.connectionOptions.deniedCwdRoots);
     const prompt = normalizePromptInput(await Promise.resolve(node.prompt(context.nodeContext)));
     context.attempt.assertActive();
     const promptText = promptToDisplayText(prompt);

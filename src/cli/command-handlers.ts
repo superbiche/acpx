@@ -1,6 +1,7 @@
 import path from "node:path";
 import { Command, InvalidArgumentError } from "commander";
 import { isLegacyZedCodexAcpInvocation } from "../acp/codex-compat.js";
+import { assertCwdAllowed } from "../acp/denied-cwd.js";
 import { modelStateFromConfigOptions } from "../acp/model-support.js";
 import { AcpxOperationalError, AgentSpawnError, SessionResolutionError } from "../errors.js";
 import type { SessionListResult } from "../session/execution/contracts.js";
@@ -551,6 +552,7 @@ export async function handleSteer(
     agent.cwd,
     resolveSessionNameFromFlags(flags, command),
   );
+  assertCwdAllowed(record.cwd, config.deniedCwdRoots);
   const prompt = await readPromptInput(undefined, promptParts.join(" "), globalFlags.cwd);
   const { trySteerOnRunningOwner } = await import("../session/queue/ipc.js");
   const steered = await trySteerOnRunningOwner({
@@ -796,6 +798,7 @@ export async function handleSessionsNew(
   const [{ createSession, closeSession }, { printCreatedSessionBanner, printNewSessionByFormat }] =
     await Promise.all([loadSessionModule(), loadOutputRenderModule()]);
 
+  assertCwdAllowed(agent.cwd, config.deniedCwdRoots);
   const replaced = await findSession({
     agentCommand: agent.agentCommand,
     cwd: agent.cwd,

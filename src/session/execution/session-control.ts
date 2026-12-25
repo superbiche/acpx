@@ -1,6 +1,7 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 import { runTimedExecFile, splitCommandLine } from "../../acp/client-process.js";
+import { assertCwdAllowed } from "../../acp/denied-cwd.js";
 import { resolveRequestedConfigOption, resolveRequestedModelId } from "../../acp/model-support.js";
 import type {
   SessionRecord,
@@ -39,6 +40,11 @@ import {
 } from "./prompt-runner.js";
 import { splitWindowsProcessCommandLine } from "./windows-process-command.js";
 
+async function assertSessionCwdAllowed(options: SessionControlOwnerOptions): Promise<void> {
+  const { cwd } = await resolveSessionRecord(options.sessionId);
+  assertCwdAllowed(cwd, options.deniedCwdRoots);
+}
+
 export async function cancelSessionPrompt(
   options: SessionCancelOptions,
 ): Promise<SessionCancelResult> {
@@ -61,6 +67,7 @@ export async function cancelSessionPrompt(
 export async function setSessionModeOnOwner(
   options: SessionControlOwnerOptions & { modeId: string },
 ): Promise<SessionSetModeResult | undefined> {
+  await assertSessionCwdAllowed(options);
   const submittedToOwner = await trySetModeOnRunningOwner(
     options.sessionId,
     options.modeId,
@@ -101,6 +108,7 @@ export async function setSessionMode(
 export async function setSessionModelOnOwner(
   options: SessionControlOwnerOptions & { modelId: string },
 ): Promise<SessionSetModelResult | undefined> {
+  await assertSessionCwdAllowed(options);
   const submittedToOwner = await trySetModelOnRunningOwner(
     options.sessionId,
     options.modelId,
@@ -154,6 +162,7 @@ export async function setSessionConfigOptionOnOwner(
     normalizeModelSelector?: boolean;
   },
 ): Promise<SessionSetConfigOptionResult | undefined> {
+  await assertSessionCwdAllowed(options);
   const ownerResponse = await trySetConfigOptionOnRunningOwner(
     options.sessionId,
     options.configId,

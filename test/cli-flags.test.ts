@@ -50,6 +50,7 @@ function config(overrides: Partial<ResolvedAcpxConfig> = {}): ResolvedAcpxConfig
     agents: {},
     auth: {},
     disableExec: false,
+    deniedCwdRoots: [],
     mcpServers: [],
     globalPath: "/tmp/global-config.json",
     projectPath: "/tmp/project-config.json",

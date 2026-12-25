@@ -16,6 +16,7 @@ const config: ResolvedAcpxConfig = {
   agents: { fast: { command: "fast" }, slow: { command: "slow" } },
   auth: {},
   disableExec: false,
+  deniedCwdRoots: [],
   mcpServers: [],
   globalPath: "unused-global-config",
   projectPath: "unused-project-config",

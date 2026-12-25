@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { normalizeAgentSessionId } from "../../acp/agent-session-id.js";
 import { AcpClient } from "../../acp/client.js";
+import { assertCwdAllowed } from "../../acp/denied-cwd.js";
 import { formatErrorMessage } from "../../acp/error-normalization.js";
 import { assertControlAuthority, withInterrupt, withTimeout } from "../../async-control.js";
 import {
@@ -204,6 +205,7 @@ export async function createSessionWithClient(
   options: SessionCreateOptions,
 ): Promise<SessionCreateWithClientResult> {
   assertControlAuthority({ signal: options.signal });
+  assertCwdAllowed(options.cwd, options.deniedCwdRoots);
   let resumedRecordId: string | undefined;
   if (options.resumeSessionId) {
     const resumedRecord = await readSessionRecord(options.resumeSessionId);
@@ -226,6 +228,7 @@ export async function createSessionWithClient(
     nonInteractivePermissions: options.nonInteractivePermissions,
     permissionPolicy: options.permissionPolicy,
     ...options.agentProcessEnvironment,
+    deniedCwdRoots: options.deniedCwdRoots,
     authCredentials: options.authCredentials,
     authPolicy: options.authPolicy,
     fs: options.fs,
@@ -282,6 +285,7 @@ export async function listAgentSessions(options: SessionListOptions): Promise<Se
     nonInteractivePermissions: options.nonInteractivePermissions,
     permissionPolicy: options.permissionPolicy,
     ...options.agentProcessEnvironment,
+    deniedCwdRoots: options.deniedCwdRoots,
     authCredentials: options.authCredentials,
     authPolicy: options.authPolicy,
     fs: options.fs,
@@ -326,6 +330,7 @@ export async function listAgentSessions(options: SessionListOptions): Promise<Se
 
 export async function ensureSession(options: SessionEnsureOptions): Promise<SessionEnsureResult> {
   const cwd = absolutePath(options.cwd);
+  assertCwdAllowed(cwd, options.deniedCwdRoots);
   const ownership = await acquireSessionScope(
     { agentCommand: options.agentCommand, cwd, name: normalizeName(options.name) },
     options.signal,
@@ -351,10 +356,13 @@ async function ensureSessionWithOwnership(
     boundary: walkBoundary,
   });
   if (existing) {
+    // The walk is lexical: a parent's record can sit in a denied root when `cwd` does not.
+    assertCwdAllowed(existing.cwd, options.deniedCwdRoots);
     const requestedModel = options.sessionOptions?.model;
     if (requestedModel && options.applyModelOnReuse !== false) {
       const result = await setSessionModel({
         sessionId: existing.acpxRecordId,
+        deniedCwdRoots: options.deniedCwdRoots,
         modelId: requestedModel,
         mcpServers: options.mcpServers,
         nonInteractivePermissions: options.nonInteractivePermissions,
@@ -387,6 +395,7 @@ async function ensureSessionWithOwnership(
     nonInteractivePermissions: options.nonInteractivePermissions,
     permissionPolicy: options.permissionPolicy,
     agentProcessEnvironment: options.agentProcessEnvironment,
+    deniedCwdRoots: options.deniedCwdRoots,
     authCredentials: options.authCredentials,
     authPolicy: options.authPolicy,
     fs: options.fs,

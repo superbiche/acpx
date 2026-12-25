@@ -284,6 +284,8 @@ export type AcpClientOptions = {
   /** Parent environment names that agent children, probes and terminals do not inherit. */
   agentProcessEnvBlock?: readonly string[];
   cwd: string;
+  /** Denied working-directory roots, added to the global config's `deniedCwdRoots`. */
+  deniedCwdRoots?: readonly string[];
   mcpServers?: McpServer[];
   permissionMode: PermissionMode;
   nonInteractivePermissions?: NonInteractivePermissionPolicy;

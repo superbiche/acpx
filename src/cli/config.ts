@@ -5,6 +5,11 @@ import path from "node:path";
 import { isAgentProcessEnvEntry } from "../acp/auth-env.js";
 import { canonicalAgentCommand } from "../acp/builtin-command-migration.js";
 import { renderArgvIdentity } from "../acp/client-process.js";
+import {
+  assertGlobalConfigAbsent,
+  assertProjectConfigAbsent,
+  parseDeniedCwdRoots,
+} from "../acp/denied-cwd.js";
 import { agentEnvironmentIdentity, isEnvName } from "../acp/inherited-env.js";
 import { AGENT_ARGV_REGISTRY, DEFAULT_AGENT_NAME, normalizeAgentName } from "../agent-registry.js";
 import { parseMcpServers } from "../mcp-servers.js";
@@ -43,6 +48,7 @@ type ConfigFileShape = {
   agents?: unknown;
   auth?: unknown;
   disableExec?: unknown;
+  deniedCwdRoots?: unknown;
   mcpServers?: unknown;
 };
 
@@ -58,6 +64,7 @@ export type ResolvedAcpxConfig = {
   agents: Record<string, ResolvedAgentConfig>;
   auth: Record<string, string>;
   disableExec: boolean;
+  deniedCwdRoots: string[];
   mcpServers: McpServer[];
   globalPath: string;
   projectPath: string;
@@ -544,6 +551,18 @@ async function readConfigFile(filePath: string): Promise<ConfigFileShape | undef
   }
 }
 
+/** Absent layers are fine; one that exists but cannot be reached may hold `deniedCwdRoots`. */
+async function readConfigLayer(
+  filePath: string,
+  assertAbsent: (filePath: string) => void,
+): Promise<ConfigFileShape | undefined> {
+  const config = await readConfigFile(filePath);
+  if (config === undefined) {
+    assertAbsent(filePath);
+  }
+  return config;
+}
+
 async function loadExplicitMcpConfig(
   configuredPath: string | undefined,
 ): Promise<ConfigFileShape | undefined> {
@@ -569,8 +588,8 @@ export async function loadResolvedConfig(
     : undefined;
 
   const [globalConfig, projectConfig, mcpConfig] = await Promise.all([
-    readConfigFile(globalPath),
-    readConfigFile(projectPath),
+    readConfigLayer(globalPath, assertGlobalConfigAbsent),
+    readConfigLayer(projectPath, assertProjectConfigAbsent),
     loadExplicitMcpConfig(mcpConfigPath),
   ]);
 
@@ -621,12 +640,19 @@ export async function loadResolvedConfig(
     mcpConfigPath,
   );
   const disableExec = resolveScalar("disableExec", parseDisableExec, DEFAULT_DISABLE_EXEC);
+  const deniedCwdRoots = resolveDeniedCwdRoots(
+    projectConfig,
+    projectPath,
+    globalConfig,
+    globalPath,
+  );
 
   return {
     ...scalar,
     agents,
     auth,
     disableExec,
+    deniedCwdRoots,
     mcpServers,
     globalPath,
     projectPath,
@@ -656,6 +682,20 @@ function resolveTimeoutMs(
     return parseTimeoutMs(globalConfig?.timeout, globalPath);
   }
   return DEFAULT_TIMEOUT_MS;
+}
+
+// A deny list only grows: a project file may add roots but never drop a global one.
+function resolveDeniedCwdRoots(
+  projectConfig: ConfigFileShape | undefined,
+  projectPath: string,
+  globalConfig: ConfigFileShape | undefined,
+  globalPath: string,
+): string[] {
+  const roots = [
+    ...parseDeniedCwdRoots(globalConfig?.deniedCwdRoots, globalPath),
+    ...parseDeniedCwdRoots(projectConfig?.deniedCwdRoots, projectPath),
+  ];
+  return [...new Set(roots)];
 }
 
 function resolveMcpServers(
@@ -690,6 +730,7 @@ export function toConfigDisplay(config: ResolvedAcpxConfig): {
   agents: Record<string, ConfigAgentEntry>;
   authMethods: string[];
   disableExec: boolean;
+  deniedCwdRoots: string[];
 } {
   const agents = Object.fromEntries(
     Object.entries(config.agents).map(([name, agent]) => [
@@ -710,6 +751,7 @@ export function toConfigDisplay(config: ResolvedAcpxConfig): {
     agents,
     authMethods: Object.keys(config.auth).toSorted(),
     disableExec: config.disableExec,
+    deniedCwdRoots: [...config.deniedCwdRoots],
   };
 }
 

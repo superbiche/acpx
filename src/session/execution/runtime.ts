@@ -1,5 +1,6 @@
 import { setTimeout as delay } from "node:timers/promises";
 import { AcpClient, type SessionCreateResult } from "../../acp/client.js";
+import { assertCwdAllowed } from "../../acp/denied-cwd.js";
 import {
   extractAcpError,
   formatErrorMessage,
@@ -507,6 +508,7 @@ function buildQueuedTaskRunOptions(
     nonInteractivePermissions: task.nonInteractivePermissions ?? options.nonInteractivePermissions,
     permissionPolicy: task.permissionPolicy,
     agentProcessEnvironment: options.agentProcessEnvironment,
+    deniedCwdRoots: options.deniedCwdRoots,
     authCredentials: options.authCredentials,
     authPolicy: options.authPolicy,
     outputFormatter,
@@ -576,6 +578,7 @@ export async function runQueuedTask(
     nonInteractivePermissions?: NonInteractivePermissionPolicy;
     permissionPolicy?: PermissionPolicy;
     agentProcessEnvironment?: AgentProcessEnvironment;
+    deniedCwdRoots?: readonly string[];
     authCredentials?: Record<string, string>;
     authPolicy?: AuthPolicy;
     suppressSdkConsoleErrors?: boolean;
@@ -631,7 +634,9 @@ async function waitForSessionTurn(options: RunSessionPromptOptions): Promise<{
     : waiting.signal;
   try {
     // Resolve aliases for the lock key only; read the authoritative record again after admission.
-    const { acpxRecordId } = await resolveSessionRecord(options.sessionRecordId);
+    const { acpxRecordId, cwd } = await resolveSessionRecord(options.sessionRecordId);
+    // Covers connected clients too: a warm owner stops taking turns once its cwd is denied.
+    assertCwdAllowed(cwd, options.deniedCwdRoots);
     const ownership = await acquireSessionTurn(acpxRecordId, signal);
     return { recordId: acpxRecordId, ownership };
   } catch (error) {
@@ -878,6 +883,7 @@ async function runOwnedSessionPrompt(options: RunSessionPromptOptions): Promise<
       nonInteractivePermissions: options.nonInteractivePermissions,
       permissionPolicy: options.permissionPolicy,
       ...options.agentProcessEnvironment,
+      deniedCwdRoots: options.deniedCwdRoots,
       authCredentials: options.authCredentials,
       authPolicy: options.authPolicy,
       fs: options.fs,
@@ -1293,6 +1299,7 @@ export async function runOnce(
   options: RunOnceOptions,
   control?: DirectExecutionControl,
 ): Promise<RunPromptResult> {
+  assertCwdAllowed(options.cwd, options.deniedCwdRoots);
   const authority = { signal: control?.signal };
   const output = options.outputFormatter;
   const shouldMarkAcpErrorsEmitted = rendersAcpErrors(options.errorEmissionPolicy);
@@ -1517,6 +1524,7 @@ export async function sendSessionDirect(
       nonInteractivePermissions: options.nonInteractivePermissions,
       permissionPolicy: options.permissionPolicy,
       agentProcessEnvironment: options.agentProcessEnvironment,
+      deniedCwdRoots: options.deniedCwdRoots,
       authCredentials: options.authCredentials,
       authPolicy: options.authPolicy,
       fs: options.fs,

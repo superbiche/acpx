@@ -29,6 +29,7 @@ Core capabilities:
 - Agent reconnect/resume after dead subprocess detection
 - Prompt input via stdin or `--file`
 - Config files with global+project merge and `config show|init`
+- `deniedCwdRoots` policy: a `CWD_DENIED` refusal means the operator denied that directory tree; report it, do not retry or work around it
 - Session metadata/history inspection (`sessions show`, `sessions history`)
 - Passive replay and live observation (`sessions watch -s <name> --cursor <cursor>`; omit the cursor for retained history)
 - Local agent process checks via `status`

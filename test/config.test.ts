@@ -313,6 +313,7 @@ test("project scalar values skip invalid shadowed global values", async () => {
       ...project,
       timeout: null,
       agents: {},
+      deniedCwdRoots: [],
       authMethods: [],
     });
   });
@@ -428,14 +429,19 @@ test("loadResolvedConfig rejects a missing explicit MCP config path", async () =
   });
 });
 
-test("loadResolvedConfig treats config paths under a regular file as absent", async () => {
+test("loadResolvedConfig refuses config paths under a regular file", async () => {
   await withTempEnv(async ({ homeDir }) => {
     const fileCwd = path.join(homeDir, "workspace-file");
     await fs.writeFile(fileCwd, "not a directory\n");
 
-    const config = await loadResolvedConfig(fileCwd);
-    assert.equal(config.projectPath, path.join(fileCwd, ".acpxrc.json"));
-    assert.equal(config.hasProjectConfig, false);
+    await assert.rejects(
+      () => loadResolvedConfig(fileCwd),
+      (error: Error & { detailCode?: string }) => {
+        assert.equal(error.detailCode, "CWD_POLICY_UNAVAILABLE");
+        assert.ok(error.message.includes(`Working directory is unavailable: ${fileCwd}.`));
+        return true;
+      },
+    );
 
     await assert.rejects(
       () => loadResolvedConfig(homeDir, { mcpConfigPath: "workspace-file/mcp.json" }),

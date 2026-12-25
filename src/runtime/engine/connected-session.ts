@@ -1,5 +1,6 @@
 import type { SetSessionConfigOptionResponse } from "@agentclientprotocol/sdk/unstable";
 import { AcpClient } from "../../acp/client.js";
+import { assertCwdAllowed } from "../../acp/denied-cwd.js";
 import {
   assertControlAuthority,
   withInterrupt,
@@ -56,6 +57,7 @@ export type WithConnectedSessionOptions<T> = {
   permissionPolicy?: PermissionPolicy;
   onPermissionRequest?: AcpPermissionHandler;
   agentProcessEnvironment?: AgentProcessEnvironment;
+  deniedCwdRoots?: readonly string[];
   authCredentials?: Record<string, string>;
   authPolicy?: AuthPolicy;
   fs?: boolean;
@@ -117,6 +119,8 @@ export async function withConnectedSession<T>(
 ): Promise<WithConnectedSessionResult<T>> {
   const record = await options.loadRecord(options.sessionRecordId);
   assertControlAuthority(options.authority);
+  // Before the client exists: the cleanup below saves the record even when launch fails.
+  assertCwdAllowed(record.cwd, options.deniedCwdRoots);
   const clientOptions: ConstructorParameters<typeof AcpClient>[0] = {
     agentCommand: record.agentCommand,
     agentArgv: record.agentArgv,
@@ -127,6 +131,7 @@ export async function withConnectedSession<T>(
     permissionPolicy: options.permissionPolicy,
     onPermissionRequest: options.onPermissionRequest,
     ...options.agentProcessEnvironment,
+    deniedCwdRoots: options.deniedCwdRoots,
     authCredentials: options.authCredentials,
     authPolicy: options.authPolicy,
     fs: options.fs,

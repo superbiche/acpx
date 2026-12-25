@@ -1,4 +1,5 @@
 import { text } from "node:stream/consumers";
+import { parseDeniedCwdRoots } from "../../acp/denied-cwd.js";
 import { parseOptionalMcpServers } from "../../mcp-servers.js";
 import {
   runSessionQueueOwner,
@@ -66,11 +67,18 @@ function assignQueueOwnerTransportOptions(
   }
 
   assignAgentProcessEnvironment(options, record.agentProcessEnvironment);
+  assignDeniedCwdRoots(options, record.deniedCwdRoots);
   if (record.authCredentials && typeof record.authCredentials === "object") {
     const entries = Object.entries(record.authCredentials as UnknownRecord).filter(
       ([, value]) => typeof value === "string",
     ) as Array<[string, string]>;
     options.authCredentials = Object.fromEntries(entries);
+  }
+}
+
+function assignDeniedCwdRoots(options: QueueOwnerRuntimeOptions, value: unknown): void {
+  if (value !== undefined) {
+    options.deniedCwdRoots = parseDeniedCwdRoots(value, "queue owner payload");
   }
 }
 

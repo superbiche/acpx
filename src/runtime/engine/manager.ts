@@ -7,6 +7,7 @@ import type {
 } from "@agentclientprotocol/sdk/unstable";
 import { normalizeAgentCommandInput } from "../../acp/client-process.js";
 import { AcpClient } from "../../acp/client.js";
+import { assertCwdAllowed } from "../../acp/denied-cwd.js";
 import { normalizeOutputError } from "../../acp/error-normalization.js";
 import { extractAcpError, isAcpResourceNotFoundError } from "../../acp/error-shapes.js";
 import { resolveRequestedConfigOption, resolveRequestedModelId } from "../../acp/model-support.js";
@@ -402,6 +403,7 @@ export class AcpRuntimeManager {
       onAcpMessage:
         options.processLaunchScope?.kind === "runtime-session" ? this.observeAcpMessage : undefined,
       launchProcess: this.options.launchProcess,
+      deniedCwdRoots: this.options.deniedCwdRoots,
       agentProcessEnv: this.options.agentProcessEnv,
       agentProcessEnvAllow: this.options.agentProcessEnvAllow,
       agentProcessEnvBlock: this.options.agentProcessEnvBlock,
@@ -441,6 +443,10 @@ export class AcpRuntimeManager {
     if (this.shuttingDown) {
       throw new AcpRuntimeError("ACP_BACKEND_UNAVAILABLE", "ACP runtime is shut down.");
     }
+  }
+
+  private assertCwdAllowed(cwd: string): void {
+    assertCwdAllowed(cwd, this.options.deniedCwdRoots);
   }
 
   shutdown(): Promise<void> {
@@ -1020,6 +1026,7 @@ export class AcpRuntimeManager {
 
   private async ensureSessionWithOwnership(input: RuntimeEnsureInput): Promise<SessionRecord> {
     const cwd = path.resolve(input.cwd?.trim() || this.options.cwd);
+    this.assertCwdAllowed(cwd);
     const { agentCommand, agentArgv } = normalizeAgentCommandInput(
       this.options.agentRegistry.resolve(input.agent),
     );
@@ -1506,6 +1513,7 @@ export class AcpRuntimeManager {
     input: AcpRuntimeSteerInput,
   ): Promise<void> {
     const recordId = turn.record.acpxRecordId;
+    this.assertCwdAllowed(turn.record.cwd);
     await task.promptStarted.promise.catch((error: unknown) => {
       throw turnNotActiveError(recordId, error);
     });
@@ -1658,7 +1666,7 @@ export class AcpRuntimeManager {
     retainedOwner?: RuntimeSessionOwner;
   }> {
     const recordId = task.input.handle.acpxRecordId ?? task.input.handle.sessionKey;
-    let record = await this.requireRecord(recordId);
+    let record = await this.requireRunnableRecord(recordId);
     const retainedOwner = await this.readRetainedSessionOwner(record, { consume: false });
     if (!retainedOwner) {
       return { record };
@@ -2161,7 +2169,7 @@ export class AcpRuntimeManager {
     sessionMode: "persistent" | "oneshot",
     authority?: AcpControlAuthority,
   ): Promise<void> {
-    const record = await this.requireRecord(handle.acpxRecordId ?? handle.sessionKey);
+    const record = await this.requireRunnableRecord(handle.acpxRecordId ?? handle.sessionKey);
     assertControlAuthority(authority);
     const controller = this.activeControllers.get(record.acpxRecordId);
     if (controller) {
@@ -2201,7 +2209,7 @@ export class AcpRuntimeManager {
     sessionMode: "persistent" | "oneshot",
     authority?: AcpControlAuthority,
   ): Promise<void> {
-    const record = await this.requireRecord(handle.acpxRecordId ?? handle.sessionKey);
+    const record = await this.requireRunnableRecord(handle.acpxRecordId ?? handle.sessionKey);
     assertControlAuthority(authority);
     const controller = this.activeControllers.get(record.acpxRecordId);
     if (controller) {
@@ -2254,7 +2262,7 @@ export class AcpRuntimeManager {
     sessionMode: "persistent" | "oneshot",
     authority?: AcpControlAuthority & { retainConnection?: boolean },
   ): Promise<SetSessionConfigOptionResponse> {
-    const record = await this.requireRecord(handle.acpxRecordId ?? handle.sessionKey);
+    const record = await this.requireRunnableRecord(handle.acpxRecordId ?? handle.sessionKey);
     assertControlAuthority(authority);
     const controller = this.activeControllers.get(record.acpxRecordId);
     if (controller) {
@@ -2502,6 +2510,13 @@ export class AcpRuntimeManager {
       );
     }
     throw error;
+  }
+
+  /** Loads a record that is about to receive input; reading and closing use requireRecord. */
+  private async requireRunnableRecord(sessionId: string): Promise<SessionRecord> {
+    const record = await this.requireRecord(sessionId);
+    this.assertCwdAllowed(record.cwd);
+    return record;
   }
 
   private async requireRecord(sessionId: string): Promise<SessionRecord> {

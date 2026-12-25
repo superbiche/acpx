@@ -41,6 +41,7 @@ export type {
 } from "./agent-registry.js";
 export { AcpRuntimeError, isAcpRuntimeError } from "./runtime/public/errors.js";
 export type { AcpRuntimeErrorCode } from "./runtime/public/errors.js";
+export { DeniedCwdError } from "./errors.js";
 export {
   REQUESTED_MODEL_UNSUPPORTED_ERROR_CODE,
   REQUESTED_MODEL_UNSUPPORTED_REASONS,
